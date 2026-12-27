@@ -42,6 +42,14 @@ import {
   saveCapsule,
 } from './features.js';
 import { AI_QUICK_PROMPTS, formatDuration, getAIRecommendations } from './ai-recommender.js';
+import {
+  clearAIMemory,
+  hasAIConsent,
+  loadAIMemory,
+  recordAIFeedback,
+  recordAIQuery,
+  saveAIConsent,
+} from './ai-memory.js';
 
 const TIME_RANGES = [
   { id: 'short_term', label: '4 Minggu', storyLabel: '4 Minggu Terakhir' },
@@ -100,6 +108,9 @@ const state = {
   aiInput: '',
   aiLastPrompt: '',
   aiThinking: false,
+  aiExternalConsent: hasAIConsent(),
+  aiError: null,
+  aiNotice: null,
   aiMessages: [
     {
       role: 'ai',
@@ -338,8 +349,10 @@ function renderTopbar() {
   return `
     <header class="topbar">
       <div class="brand-wrap">
+        <a class="brand-logo-link" href="/" aria-label="Kembali ke beranda">
+          <img class="brand-logo" src="/rafiw-logo.png" alt="Rafiw" />
+        </a>
         ${badge}
-        <h1 class="brand-title">Musik Lo Hari Ini</h1>
       </div>
       ${actionBtn}
     </header>
@@ -1314,6 +1327,7 @@ function getAllUserArtists() {
 function renderAITab() {
   const userPool = getAllUserTracksPool();
   const userArtists = getAllUserArtists();
+  const aiDisabled = !state.aiExternalConsent || state.aiThinking;
   const topArtistNames = userArtists.slice(0, 4).map((a) => a.name);
   const genreSet = new Set();
   userArtists.forEach((a) => (a.genres || []).forEach((g) => genreSet.add(g)));
@@ -1338,7 +1352,7 @@ function renderAITab() {
 
   const promptChips = AI_QUICK_PROMPTS.map(
     (p) => `
-    <button class="source-pill" data-action="ai-quick" data-prompt="${escapeHtml(p)}">
+    <button class="source-pill" data-action="ai-quick" data-prompt="${escapeHtml(p)}" ${aiDisabled ? 'disabled' : ''}>
       ${escapeHtml(p)}
     </button>
   `
@@ -1435,6 +1449,24 @@ function renderAITab() {
                 </div>
                 <p class="ai-pick-reason">${escapeHtml(p.reason)}</p>
                 <span class="mini-chip">${p.source === 'discover' ? 'Rekomendasi baru' : 'Dari Spotify lo'}</span>
+                <div class="ai-feedback" aria-label="Feedback rekomendasi">
+                  <button
+                    class="ai-feedback-button ${msg.feedback?.[p.id] === 'like' ? 'active' : ''}"
+                    data-action="ai-feedback"
+                    data-msg-idx="${msgIdx}"
+                    data-pick-id="${escapeHtml(p.id)}"
+                    data-rating="like"
+                    aria-pressed="${msg.feedback?.[p.id] === 'like'}"
+                  >👍 Cocok</button>
+                  <button
+                    class="ai-feedback-button ${msg.feedback?.[p.id] === 'dislike' ? 'active' : ''}"
+                    data-action="ai-feedback"
+                    data-msg-idx="${msgIdx}"
+                    data-pick-id="${escapeHtml(p.id)}"
+                    data-rating="dislike"
+                    aria-pressed="${msg.feedback?.[p.id] === 'dislike'}"
+                  >👎 Kurang pas</button>
+                </div>
               </div>
             `
               )
@@ -1463,7 +1495,7 @@ function renderAITab() {
         <div class="typing-dots" aria-hidden="true">
           <span></span><span></span><span></span>
         </div>
-        <span class="typing-text">Lagi nyocokin sama riwayat Spotify lo...</span>
+        <span class="typing-text">AI lagi memahami request dan nyocokin lagu...</span>
       </div>
     </div>
   `
@@ -1473,18 +1505,31 @@ function renderAITab() {
     <section class="feature-card ai-card" style="grid-column: 1 / -1;">
       <div class="feature-head">
         <div>
-          <p class="feature-kicker">Berdasarkan Riwayat Spotify Lo • Tanpa Backend</p>
+          <p class="feature-kicker">Groq • Memahami keyword bebas, rekomendasi tetap lokal</p>
           <h2 class="feature-title">Minta Rekomendasi Lagu</h2>
-          <p class="feature-sub">Gue pilihin langsung dari lagu &amp; artis yang memang lo dengerin di Spotify (bukan lagu random di luar selera lo).</p>
+          <p class="feature-sub">Ceritain keyword atau situasinya. AI memahami konteks dan menyesuaikan rekomendasi dari selera serta feedback lo.</p>
         </div>
         ${
           state.aiLastPrompt
-            ? `<button class="btn btn-ghost btn-sm" data-action="ai-reroll">Minta Lagi</button>`
+            ? `<button class="btn btn-ghost btn-sm" data-action="ai-reroll" ${aiDisabled ? 'disabled' : ''}>Minta Lagi</button>`
             : ''
         }
       </div>
 
       ${tasteStripHtml}
+
+      <label class="ai-consent-note">
+        <input type="checkbox" data-input="ai-consent" ${state.aiExternalConsent ? 'checked' : ''} />
+        <span>
+          <strong>Izinkan Groq memahami prompt</strong>
+          <small>Hanya teks prompt yang lo ketik dikirim lewat server ke Groq. Data Spotify, rekomendasi lagu, riwayat prompt, dan feedback tetap diproses atau disimpan lokal di browser ini.</small>
+        </span>
+      </label>
+      <div class="ai-memory-actions">
+        <button class="ai-memory-reset" type="button" data-action="ai-clear-memory">Hapus memori belajar</button>
+      </div>
+      ${state.aiError ? `<p class="ai-error" role="alert">${escapeHtml(state.aiError)}</p>` : ''}
+      ${state.aiNotice ? `<p class="ai-notice" role="status">${escapeHtml(state.aiNotice)}</p>` : ''}
 
       <div class="source-pills" style="margin-bottom:14px;">
         ${promptChips}
@@ -1502,13 +1547,13 @@ function renderAITab() {
           placeholder="Misal: buatin playlist di mobil hujan-hujan 45 menit..."
           value="${escapeHtml(state.aiInput)}"
           data-input="ai-prompt"
-          ${state.aiThinking ? 'disabled' : ''}
+          ${aiDisabled ? 'disabled' : ''}
         />
-        <button class="btn btn-spotify" type="submit" ${state.aiThinking ? 'disabled' : ''}>
+        <button class="btn btn-spotify" type="submit" ${aiDisabled ? 'disabled' : ''}>
           ${state.aiThinking ? '...' : 'Kirim'}
         </button>
       </form>
-      <p class="disclaimer">Rekomendasi diambil dari top tracks, lagu baru diputer, playlist, &amp; genre artis Spotify lo.</p>
+      <p class="disclaimer">Riwayat belajar tetap di perangkat ini dan bisa dihapus kapan saja.</p>
     </section>
   `;
 }
@@ -1525,6 +1570,11 @@ function scrollChatToBottom() {
 async function submitAIPrompt(rawPrompt, isReroll = false) {
   const prompt = String(rawPrompt || '').trim();
   if (!prompt || state.aiThinking) return;
+  if (!state.aiExternalConsent) {
+    state.aiError = 'Centang persetujuan Groq dulu untuk memahami prompt.';
+    render();
+    return;
+  }
 
   const previousIds = isReroll
     ? state.aiMessages
@@ -1542,6 +1592,8 @@ async function submitAIPrompt(rawPrompt, isReroll = false) {
   state.aiMessages = state.aiMessages.map((m) => ({ ...m, animate: false }));
   state.aiLastPrompt = prompt;
   state.aiInput = '';
+  state.aiError = null;
+  state.aiNotice = null;
   state.aiMessages = [
     ...state.aiMessages,
     { role: 'user', animate: true, text: isReroll ? `Minta opsi lain buat: "${prompt}"` : prompt },
@@ -1550,30 +1602,85 @@ async function submitAIPrompt(rawPrompt, isReroll = false) {
   render();
   scrollChatToBottom();
 
-  await new Promise((r) => setTimeout(r, 750));
+  try {
+    const response = await fetch('/api/ai/recommend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
+    });
+    const aiResult = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(aiResult?.error || 'Gagal menghubungi layanan AI. Coba lagi, ya.');
+    }
+    if (typeof aiResult?.normalizedPrompt !== 'string' || !aiResult.normalizedPrompt.trim()) {
+      throw new Error('Jawaban Groq belum bisa dipakai. Coba kirim prompt sekali lagi.');
+    }
 
-  const result = getAIRecommendations({
-    prompt,
-    userTracks: getAllUserTracksPool(),
-    userArtists: getAllUserArtists(),
-    moodMap: state.moodMap,
-    excludeIds: previousIds.slice(-16),
-    excludeNames: previousNames.slice(-16),
-    isDemo: state.isDemo,
-  });
+    const result = getAIRecommendations({
+      prompt: `${prompt} ${aiResult.normalizedPrompt}`,
+      userTracks: getAllUserTracksPool(),
+      userArtists: getAllUserArtists(),
+      moodMap: state.moodMap,
+      feedback: loadAIMemory().feedback,
+      excludeIds: previousIds.slice(-16),
+      excludeNames: previousNames.slice(-16),
+      isDemo: state.isDemo,
+    });
+    const picks = result.picks;
 
-  state.aiMessages = state.aiMessages.map((m) => ({ ...m, animate: false }));
-  state.aiThinking = false;
-  state.aiMessages = [
-    ...state.aiMessages,
-    {
-      role: 'ai',
-      animate: true,
-      intro: result.intro,
-      picks: result.picks,
-      playlistDraft: result.playlistDraft || null,
-    },
-  ];
+    let playlistDraft = null;
+    let intro = result.intro;
+    if (result.playlistDraft) {
+      const sourceDraft = result.playlistDraft;
+      const targetMs = sourceDraft.targetMinutes * 60 * 1000;
+      const tracks = [];
+      const selectedIds = new Set();
+      let totalMs = 0;
+      const addTrack = (track) => {
+        if (!track || selectedIds.has(track.id) || (totalMs >= targetMs && tracks.length >= 3)) return;
+        selectedIds.add(track.id);
+        tracks.push(track);
+        totalMs += track.durationMs;
+      };
+      picks.forEach(addTrack);
+      sourceDraft.tracks.forEach(addTrack);
+
+      playlistDraft = {
+        ...sourceDraft,
+        description: `Dibuat di Musik Lo Hari Ini • ${prompt}`.slice(0, 260),
+        tracks,
+        totalMs,
+      };
+      intro = `${intro} Draft "${playlistDraft.name}" berisi ${tracks.length} lagu (${formatDuration(totalMs)}). Kalau cocok, simpan sebagai playlist privat di Spotify lo.`;
+    }
+
+    try {
+      recordAIQuery(prompt);
+    } catch (error) {
+      console.error('Could not save AI learning query:', error);
+      state.aiError = 'Rekomendasi berhasil, tapi pencarian ini gagal disimpan ke memori belajar.';
+    }
+
+    state.aiMessages = state.aiMessages.map((message) => ({ ...message, animate: false }));
+    state.aiThinking = false;
+    state.aiMessages = [
+      ...state.aiMessages,
+      {
+        role: 'ai',
+        animate: true,
+        prompt,
+        intro,
+        picks: playlistDraft ? [] : picks,
+        playlistDraft,
+        feedback: {},
+      },
+    ];
+  } catch (error) {
+    state.aiThinking = false;
+    state.aiError =
+      error instanceof Error ? error.message : 'AI gagal memproses permintaan. Coba lagi, ya.';
+  }
+
   render();
   scrollChatToBottom();
 }
@@ -1604,16 +1711,22 @@ function render() {
   else content = renderMoodTab();
 
   appEl.innerHTML = `
+    <div class="site-header">
+      <div class="site-header-inner">
+        ${renderTopbar()}
+        <div class="header-controls">
+          ${renderBottomNav()}
+          ${renderRangeTabs()}
+        </div>
+      </div>
+    </div>
     <div class="app-shell">
-      ${renderTopbar()}
       ${renderNoticeBanner()}
-      ${renderRangeTabs()}
       <main>${content}</main>
       <footer class="app-footer">
-        Data dari Spotify Web API • Tanpa backend, data lokal kesimpen di browser lo.
+        Data dari Spotify Web API • Memori AI disimpan di browser lo.
       </footer>
     </div>
-    ${renderBottomNav()}
   `;
 }
 
@@ -1680,6 +1793,47 @@ async function handleAction(target) {
 
   if (action === 'toggle-all-tracks') {
     state.showAllTracks = !state.showAllTracks;
+    render();
+    return;
+  }
+
+  if (action === 'ai-feedback') {
+    const message = state.aiMessages[Number(target.dataset.msgIdx)];
+    const track = message?.picks?.find((pick) => pick.id === target.dataset.pickId);
+    const rating = target.dataset.rating;
+    if (!message || !track || !['like', 'dislike'].includes(rating)) {
+      state.aiError = 'Feedback rekomendasi tidak valid.';
+      render();
+      return;
+    }
+
+    try {
+      recordAIFeedback({
+        prompt: message.prompt,
+        trackId: track.id,
+        name: track.name,
+        artists: track.artists,
+        rating,
+      });
+      message.feedback = { ...message.feedback, [track.id]: rating };
+      state.aiError = null;
+      state.aiNotice = 'Feedback tersimpan dan akan dipakai untuk rekomendasi berikutnya.';
+    } catch (error) {
+      state.aiError = error instanceof Error ? error.message : 'Feedback gagal disimpan.';
+    }
+    render();
+    return;
+  }
+
+  if (action === 'ai-clear-memory') {
+    try {
+      clearAIMemory();
+      state.aiMessages = state.aiMessages.map((message) => ({ ...message, feedback: {} }));
+      state.aiError = null;
+      state.aiNotice = 'Memori belajar AI sudah dihapus dari browser ini.';
+    } catch (error) {
+      state.aiError = error instanceof Error ? error.message : 'Memori belajar gagal dihapus.';
+    }
     render();
     return;
   }
@@ -1902,6 +2056,23 @@ appEl.addEventListener('input', (event) => {
   } else if (target.dataset.input === 'ai-prompt') {
     state.aiInput = target.value;
   }
+});
+
+appEl.addEventListener('change', (event) => {
+  const target = event.target;
+  if (target.dataset.input !== 'ai-consent') return;
+
+  try {
+    saveAIConsent(target.checked);
+    state.aiExternalConsent = target.checked;
+    state.aiError = null;
+    state.aiNotice = target.checked
+      ? 'AI aktif. Hanya teks prompt yang dikirim ke Groq; data Spotify dan feedback tetap lokal.'
+      : 'Izin Groq dimatikan; prompt tidak akan dikirim.';
+  } catch (error) {
+    state.aiError = error instanceof Error ? error.message : 'Izin AI gagal disimpan.';
+  }
+  render();
 });
 
 appEl.addEventListener('submit', (event) => {

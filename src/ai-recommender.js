@@ -30,6 +30,14 @@ const KEYWORD_MAP = [
   { vibe: 'galau', words: ['galau', 'baper', 'nyesek', 'ambyar', 'patah', 'putus', 'mantan', 'ditinggal', 'sedih', 'nangis', 'down'] },
   { vibe: 'kangen', words: ['kangen', 'rindu', 'inget', 'teringat'] },
   { vibe: 'semangat', words: ['semangat', 'hype', 'energik', 'gas', 'fokus', 'produktif', 'on fire', 'gym', 'olahraga', 'lari', 'workout', 'kerja', 'nugas'] },
+  {
+    vibe: 'goal_hype',
+    words: [
+      'brazilian phonk', 'brazil phonk', 'phonk', 'nyetak gol', 'cetak gol', 'nyetak goal',
+      'cetak goal', 'goal highlight', 'goal edit', 'sepak bola', 'main bola', 'bola',
+      'football', 'soccer', 'futsal', 'gol',
+    ],
+  },
   { vibe: 'santai', words: ['santai', 'chill', 'calm', 'gabut', 'rebahan', 'nyantai', 'sore', 'senja', 'kopi', 'ngopi'] },
   { vibe: 'nenangin', words: ['nenangin', 'tenang', 'healing', 'damai', 'rileks', 'relax', 'capek', 'lelah', 'burnout', 'penat', 'stres'] },
   { vibe: 'cinta', words: ['cinta', 'sayang', 'bucin', 'jatuh cinta', 'happy', 'seneng', 'seru'] },
@@ -100,6 +108,11 @@ const VIBE_CATALOG = [
   { name: '505', artists: 'Arctic Monkeys', year: 2007, vibes: ['ride', 'malam', 'kangen', 'galau'], genres: ['rock', 'indie', 'alt'] },
   { name: 'Resonance', artists: 'HOME', year: 2014, vibes: ['ride', 'malam', 'santai', 'nenangin'], genres: ['synth', 'ambient', 'electronic'] },
 
+  // Brazilian Phonk / Goal Highlights
+  { name: 'MONTAGEM - PR FUNK', artists: 'S3BZS', durationMs: 61_000, vibes: ['goal_hype', 'semangat'], genres: ['brazilian phonk', 'phonk', 'funk', 'electronic'] },
+  { name: 'MONTAGEM TOMADA', artists: 'MXZI', durationMs: 71_000, vibes: ['goal_hype', 'semangat'], genres: ['brazilian phonk', 'phonk', 'funk', 'electronic'] },
+  { name: 'BRAZILIAN PHONK', artists: 'DJ FKU', durationMs: 124_000, vibes: ['goal_hype', 'semangat'], genres: ['brazilian phonk', 'phonk', 'electronic'] },
+
   // Chill / Rain / Indo Mix
   { name: 'Seasons', artists: 'wave to earth', year: 2020, vibes: ['santai', 'hujan', 'malam', 'nenangin'], genres: ['indie', 'r&b', 'dream pop'] },
   { name: 'bad', artists: 'wave to earth', year: 2023, vibes: ['santai', 'rizz', 'cinta'], genres: ['indie', 'r&b'] },
@@ -128,6 +141,7 @@ const VIBE_TO_MOOD_TAGS = {
   galau: ['galau', 'kangen'],
   kangen: ['kangen', 'galau'],
   semangat: ['semangat'],
+  goal_hype: ['semangat'],
   santai: ['santai'],
   nenangin: ['santai'],
   cinta: ['kangen', 'semangat', 'santai'],
@@ -141,6 +155,7 @@ const VIBE_TO_GENRE_HINTS = {
   hujan: ['r&b', 'alt r&b', 'soul', 'dream pop', 'indie', 'acoustic', 'melodic rap'],
   galau: ['r&b', 'soul', 'melodic rap', 'indie', 'pop', 'rock'],
   semangat: ['rap', 'hip hop', 'trap', 'edm', 'dance', 'house', 'rock', 'pop', 'electronic'],
+  goal_hype: ['brazilian phonk', 'phonk', 'funk', 'electronic', 'bass', 'trap'],
   santai: ['r&b', 'lo-fi', 'indie', 'jazz', 'soul', 'dream pop', 'melodic rap'],
   nenangin: ['ambient', 'acoustic', 'r&b', 'soul', 'dream pop', 'indie'],
   cinta: ['r&b', 'pop', 'soul', 'melodic rap', 'dream pop'],
@@ -244,6 +259,7 @@ function generatePlaylistTitle(matchedVibes, targetMinutes) {
     galau: 'Lagi Sendu',
     kangen: 'Kangen',
     semangat: 'Semangat',
+    goal_hype: 'Goal Hype',
     santai: 'Santai',
     nenangin: 'Tenang Dulu',
     cinta: 'Bunga-Bunga',
@@ -255,6 +271,9 @@ function generatePlaylistTitle(matchedVibes, targetMinutes) {
 }
 
 function makeIntro(matchedVibes, profile, isDemo) {
+  if (matchedVibes.includes('goal_hype')) {
+    return 'Buat momen gol dan highlight bola, ini pilihan Brazilian phonk yang lebih nendang:';
+  }
   if (matchedVibes.includes('rizz')) {
     return 'Smooth mode on! Ini lagu-lagu vibe R&B / alt-R&B yang pas banget buat nge-rizz:';
   }
@@ -285,17 +304,26 @@ export function getAIRecommendations({
   userTracks = [],
   userArtists = [],
   moodMap = {},
+  feedback = [],
   excludeIds = [],
   excludeNames = [],
   isDemo = false,
 }) {
   const lowerPrompt = String(prompt || '').toLowerCase();
   const matchedVibes = detectVibes(prompt);
+  const wantsGoalHype = matchedVibes.includes('goal_hype');
   const wantsIndo = lowerPrompt.includes('indo') || lowerPrompt.includes('indonesia');
   const wantsPlaylist = detectPlaylistIntent(prompt);
   const profile = buildTasteProfile(userArtists);
   const excludeIdSet = new Set(excludeIds);
   const excludeNameSet = new Set(excludeNames.map((n) => String(n).toLowerCase()));
+  const feedbackScores = new Map();
+  for (const entry of feedback) {
+    if (!entry || typeof entry.trackId !== 'string' || !['like', 'dislike'].includes(entry.rating)) continue;
+    const currentScore = feedbackScores.get(entry.trackId) || 0;
+    const adjustment = entry.rating === 'like' ? 6 : -8;
+    feedbackScores.set(entry.trackId, Math.max(-24, Math.min(24, currentScore + adjustment)));
+  }
 
   const vibeGenreHints = new Set();
   for (const v of matchedVibes) {
@@ -322,7 +350,7 @@ export function getAIRecommendations({
       continue;
     }
 
-    let score = 0;
+    let score = feedbackScores.get(String(track.id)) || 0;
     const trackArtists = getTrackArtistsList(track);
     const trackGenres = new Set();
     let bestArtistRank = Infinity;
@@ -340,6 +368,13 @@ export function getAIRecommendations({
       catHit.genres.forEach((g) => trackGenres.add(g));
       const vibeHits = matchedVibes.filter((v) => catHit.vibes.includes(v)).length;
       score += vibeHits * 7;
+    }
+    if (
+      wantsGoalHype &&
+      !catHit?.vibes.includes('goal_hype') &&
+      ![...trackGenres].some((genre) => genre.includes('phonk'))
+    ) {
+      continue;
     }
 
     const isTopArtist = bestArtistRank < 10;
@@ -378,6 +413,7 @@ export function getAIRecommendations({
       artists: track.artists,
       year: track.releaseYear || null,
       durationMs: Number(track.durationMs) || 215000,
+      genres: [...trackGenres],
       cover: track.cover || '',
       spotifyUrl:
         track.spotifyUrl ||
@@ -399,11 +435,12 @@ export function getAIRecommendations({
       const firstArtist = song.artists.split(',')[0].trim().toLowerCase();
       const key = `${lowerName}|${firstArtist}`;
       if (seenKeys.has(key) || excludeNameSet.has(lowerName)) continue;
+      if (wantsGoalHype && !song.vibes.includes('goal_hype')) continue;
 
       const vibeHits = matchedVibes.filter((v) => song.vibes.includes(v)).length;
       if (matchedVibes.length > 0 && vibeHits === 0) continue;
 
-      let score = vibeHits * 7.5;
+      let score = vibeHits * 7.5 + (feedbackScores.get(`cat-${key}`) || 0);
       if (firstArtist && lowerPrompt.includes(firstArtist)) score += 25;
 
       // Boost kalau genre lagu kurasi cocok dengan top genres Spotify user!
@@ -423,7 +460,8 @@ export function getAIRecommendations({
         name: song.name,
         artists: song.artists,
         year: song.year,
-        durationMs: 215000,
+        durationMs: song.durationMs || 215_000,
+        genres: song.genres,
         cover: '',
         spotifyUrl: `https://open.spotify.com/search/${encodeURIComponent(`${song.name} ${song.artists}`)}`,
         score,
@@ -468,6 +506,7 @@ export function getAIRecommendations({
       intro: `Gue udah racik draft playlist "${title}" (${selected.length} lagu, total ${formatDuration(totalMs)}) dari riwayat Spotify lo. Kalau cocok, klik tombol di bawah buat simpan sebagai playlist privat!`,
       detectedVibes: matchedVibes,
       tasteProfile: profile,
+      candidatePool: sorted.slice(0, 80),
       picks: [],
       playlistDraft: {
         name: title,
@@ -496,6 +535,7 @@ export function getAIRecommendations({
     intro: makeIntro(matchedVibes, profile, isDemo),
     detectedVibes: matchedVibes,
     tasteProfile: profile,
+    candidatePool: sorted.slice(0, 80),
     picks,
   };
 }
