@@ -13,6 +13,7 @@ import {
   fetchTimeMachineData,
   fetchTopData,
   fetchUserPlaylistTracks,
+  searchSpotifyTracks,
 } from './spotify-api.js';
 import {
   DEMO_DEFAULT_MOODS,
@@ -41,7 +42,12 @@ import {
   loadCapsule,
   saveCapsule,
 } from './features.js';
-import { AI_QUICK_PROMPTS, formatDuration, getAIRecommendations } from './ai-recommender.js';
+import {
+  AI_QUICK_PROMPTS,
+  formatDuration,
+  getAIRecommendations,
+  getSpotifyCatalogSearchQuery,
+} from './ai-recommender.js';
 import {
   clearAIMemory,
   hasAIConsent,
@@ -353,6 +359,10 @@ function renderTopbar() {
           <img class="brand-logo" src="/rafiw-logo.png" alt="Rafiw" />
         </a>
         ${badge}
+      </div>
+      <div class="header-controls">
+        ${renderBottomNav()}
+        ${renderRangeTabs()}
       </div>
       ${actionBtn}
     </header>
@@ -1507,7 +1517,7 @@ function renderAITab() {
         <div>
           <p class="feature-kicker">Groq • Memahami keyword bebas, rekomendasi tetap lokal</p>
           <h2 class="feature-title">Minta Rekomendasi Lagu</h2>
-          <p class="feature-sub">Ceritain keyword atau situasinya. AI memahami konteks dan menyesuaikan rekomendasi dari selera serta feedback lo.</p>
+          <p class="feature-sub">Ceritain keyword atau situasinya. Saat Spotify tersambung, lagu juga dicari dari katalog Spotify, bukan cuma dari lagu profil lo.</p>
         </div>
         ${
           state.aiLastPrompt
@@ -1522,7 +1532,7 @@ function renderAITab() {
         <input type="checkbox" data-input="ai-consent" ${state.aiExternalConsent ? 'checked' : ''} />
         <span>
           <strong>Izinkan Groq memahami prompt</strong>
-          <small>Hanya teks prompt yang lo ketik dikirim lewat server ke Groq. Data Spotify, rekomendasi lagu, riwayat prompt, dan feedback tetap diproses atau disimpan lokal di browser ini.</small>
+          <small>Groq cuma menerima teks prompt yang lo ketik. Kata kunci pencarian dikirim ke Spotify untuk mencari katalog; profil, riwayat, dan feedback Spotify tidak dikirim ke Groq.</small>
         </span>
       </label>
       <div class="ai-memory-actions">
@@ -1616,9 +1626,27 @@ async function submitAIPrompt(rawPrompt, isReroll = false) {
       throw new Error('Jawaban Groq belum bisa dipakai. Coba kirim prompt sekali lagi.');
     }
 
+    const localPrompt = `${prompt} ${aiResult.normalizedPrompt}`;
+    const searchQuery = getSpotifyCatalogSearchQuery(localPrompt);
+    let searchTracks = [];
+    if (state.isDemo) {
+      state.aiNotice = 'Mode demo memakai katalog contoh; sambungkan Spotify untuk mencari katalog yang lebih luas.';
+    } else {
+      try {
+        searchTracks = await searchSpotifyTracks(searchQuery);
+      } catch (error) {
+        console.error('Spotify catalog search failed:', error);
+        state.aiNotice =
+          error instanceof Error
+            ? `Pencarian katalog Spotify gagal (${error.message}). Rekomendasi tetap memakai data lokal.`
+            : 'Pencarian katalog Spotify gagal. Rekomendasi tetap memakai data lokal.';
+      }
+    }
+
     const result = getAIRecommendations({
-      prompt: `${prompt} ${aiResult.normalizedPrompt}`,
+      prompt: localPrompt,
       userTracks: getAllUserTracksPool(),
+      searchTracks,
       userArtists: getAllUserArtists(),
       moodMap: state.moodMap,
       feedback: loadAIMemory().feedback,
@@ -1714,10 +1742,6 @@ function render() {
     <div class="site-header">
       <div class="site-header-inner">
         ${renderTopbar()}
-        <div class="header-controls">
-          ${renderBottomNav()}
-          ${renderRangeTabs()}
-        </div>
       </div>
     </div>
     <div class="app-shell">

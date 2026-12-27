@@ -35,7 +35,8 @@ const KEYWORD_MAP = [
     words: [
       'brazilian phonk', 'brazil phonk', 'phonk', 'nyetak gol', 'cetak gol', 'nyetak goal',
       'cetak goal', 'goal highlight', 'goal edit', 'sepak bola', 'main bola', 'bola',
-      'football', 'soccer', 'futsal', 'gol',
+      'football', 'soccer', 'futsal', 'gol', 'aura pas nyetak goal', 'aura pas nyetak gol',
+      'aurafarming', 'aura farming', 'marlon aurafarming',
     ],
   },
   { vibe: 'santai', words: ['santai', 'chill', 'calm', 'gabut', 'rebahan', 'nyantai', 'sore', 'senja', 'kopi', 'ngopi'] },
@@ -237,6 +238,13 @@ export function detectPlaylistIntent(prompt) {
   );
 }
 
+export function getSpotifyCatalogSearchQuery(prompt) {
+  const text = String(prompt || '').trim();
+  if (!text) return '';
+  if (detectVibes(text).includes('goal_hype')) return 'Brazilian phonk';
+  return text.slice(0, 200);
+}
+
 export function parseRequestedMinutes(prompt) {
   const lower = String(prompt || '').toLowerCase().replace(',', '.');
   const hourMatch = lower.match(/(\d+(?:\.\d+)?)\s*(jam|hour|hr)/i);
@@ -302,6 +310,7 @@ function makeIntro(matchedVibes, profile, isDemo) {
 export function getAIRecommendations({
   prompt,
   userTracks = [],
+  searchTracks = [],
   userArtists = [],
   moodMap = {},
   feedback = [],
@@ -339,8 +348,13 @@ export function getAIRecommendations({
   const seenKeys = new Set();
   const allCandidates = [];
 
-  // 1) Semua lagu asli dari akun Spotify user
-  for (const track of userTracks) {
+  const candidateTracks = [
+    ...userTracks.map((track) => ({ track, source: 'user', searchRank: null })),
+    ...searchTracks.map((track, searchRank) => ({ track, source: 'spotify-search', searchRank })),
+  ];
+
+  // 1) Lagu dari riwayat pengguna dan hasil pencarian katalog Spotify
+  for (const { track, source, searchRank } of candidateTracks) {
     if (!track || !track.id) continue;
     const key = `${String(track.name || '').toLowerCase()}|${getTrackArtistsList(track)[0] || ''}`;
     if (seenKeys.has(key)) continue;
@@ -351,6 +365,7 @@ export function getAIRecommendations({
     }
 
     let score = feedbackScores.get(String(track.id)) || 0;
+    if (source === 'spotify-search') score += Math.max(6, 18 - searchRank * 0.6);
     const trackArtists = getTrackArtistsList(track);
     const trackGenres = new Set();
     let bestArtistRank = Infinity;
@@ -371,6 +386,7 @@ export function getAIRecommendations({
     }
     if (
       wantsGoalHype &&
+      source !== 'spotify-search' &&
       !catHit?.vibes.includes('goal_hype') &&
       ![...trackGenres].some((genre) => genre.includes('phonk'))
     ) {
@@ -419,8 +435,10 @@ export function getAIRecommendations({
         track.spotifyUrl ||
         `https://open.spotify.com/search/${encodeURIComponent(`${track.name} ${track.artists}`)}`,
       score,
-      source: 'user',
-      reason: isTopArtist
+      source,
+      reason: source === 'spotify-search'
+        ? 'Ditemukan langsung di katalog Spotify sesuai pencarian lo.'
+        : isTopArtist
         ? `Dari artis langganan Spotify lo${matchedGenres.length > 0 ? ` (${matchedGenres[0]})` : ''}.`
         : matchedGenres.length > 0
         ? `Dari riwayat Spotify lo, vibe ${matchedGenres[0]}-nya masuk banget.`

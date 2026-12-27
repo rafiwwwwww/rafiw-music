@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getAIRecommendations } from '../src/ai-recommender.js';
+import { getAIRecommendations, getSpotifyCatalogSearchQuery } from '../src/ai-recommender.js';
 
 test('uses locally stored feedback to rank playlist tracks', () => {
   const result = getAIRecommendations({
@@ -35,4 +35,23 @@ test('maps goal-highlight requests to Brazilian phonk instead of unrelated top-a
   assert.ok(result.picks.some((track) => track.name === 'MONTAGEM - PR FUNK'));
   assert.equal(result.picks.some((track) => track.name === 'Passionfruit'), false);
   assert.ok(result.picks.every((track) => track.genres.some((genre) => genre.includes('phonk'))));
+});
+
+test('searches Spotify with a genre query for goal-highlight prompts', () => {
+  assert.equal(
+    getSpotifyCatalogSearchQuery('lagu aura pas nyetak goal pas main bola'),
+    'Brazilian phonk'
+  );
+});
+
+test('ranks live Spotify search results ahead of unrelated catalog suggestions', () => {
+  const result = getAIRecommendations({
+    prompt: 'lagu pop baru',
+    searchTracks: [
+      { id: 'spotify-search-track', name: 'New Catalog Song', artists: 'New Artist', durationMs: 200_000 },
+    ],
+  });
+
+  assert.equal(result.picks[0].id, 'spotify-search-track');
+  assert.equal(result.picks[0].source, 'spotify-search');
 });

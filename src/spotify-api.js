@@ -54,7 +54,13 @@ async function spotifyFetch(path, options = {}, retry = true) {
   }
 
   if (!response.ok) {
-    throw new Error(`Spotify balikin error ${response.status}.`);
+    const errorBody = await response.json().catch(() => null);
+    const detail = errorBody?.error?.message || errorBody?.message;
+    throw new Error(
+      detail
+        ? `Spotify balikin error ${response.status}: ${detail}`
+        : `Spotify balikin error ${response.status}.`
+    );
   }
 
   return response.json();
@@ -105,6 +111,23 @@ export async function fetchTopData(timeRange = 'short_term') {
     tracks: (tracksRes.items || []).map(normalizeTrack),
     artists: (artistsRes.items || []).map(normalizeArtist),
   };
+}
+
+export async function searchSpotifyTracks(query, limit = 10) {
+  const searchQuery = String(query || '').trim();
+  if (!searchQuery) return [];
+
+  const safeLimit = Number.isInteger(limit) ? Math.min(10, Math.max(1, limit)) : 10;
+  const params = new URLSearchParams({
+    q: searchQuery.slice(0, 200),
+    type: 'track',
+    market: 'ID',
+    limit: String(safeLimit),
+  });
+  const response = await spotifyFetch(`/search?${params.toString()}`);
+  return (response.tracks?.items || [])
+    .filter((track) => track && track.id && !track.is_local)
+    .map(normalizeTrack);
 }
 
 export async function fetchRecentlyPlayed() {

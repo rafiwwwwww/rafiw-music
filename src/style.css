@@ -2350,82 +2350,41 @@ body {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(235, 226, 247, 0.96);
-  border-bottom: 1px solid rgba(143, 116, 189, 0.28);
-  box-shadow: 0 8px 24px rgba(84, 64, 114, 0.12);
-  backdrop-filter: blur(16px);
+  background: rgba(250, 246, 255, 0.9);
+  border-bottom: 1px solid rgba(143, 116, 189, 0.2);
+  box-shadow: 0 4px 16px rgba(84, 64, 114, 0.08);
+  backdrop-filter: blur(18px);
 }
 
 .site-header-inner {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 10px 16px;
-}
-
-.header-controls {
-  display: flex;
-  flex-direction: column;
-}
-
-.nav-item {
-  border-radius: var(--radius-pill);
-}
-
-.range-tabs {
-  width: 100%;
-  max-width: none;
-  margin: 8px 0 0;
-}
-
-@media (min-width: 560px) {
-  .site-header-inner {
-    padding-right: 20px;
-    padding-left: 20px;
-  }
-}
-
-@media (min-width: 820px) {
-  .site-header-inner {
-    padding-right: 28px;
-    padding-left: 28px;
-  }
-
-  .header-controls {
-    flex-direction: row;
-    align-items: center;
-    gap: 20px;
-  }
-
-  .bottom-nav {
-    flex: 1 1 480px;
-    padding-top: 8px;
-  }
-
-  .range-tabs {
-    flex: 1 1 440px;
-    margin-top: 8px;
-  }
-}
-
-.site-header-inner {
-  padding-top: 5px;
-  padding-bottom: 5px;
+  padding: 5px 24px;
 }
 
 .topbar {
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'brand action'
+    'controls controls';
+  align-items: center;
+  gap: 5px 12px;
   padding: 0;
 }
 
 .brand-wrap {
+  grid-area: brand;
+  display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .brand-logo {
-  width: 80px;
+  width: 72px;
 }
 
 .brand-badge {
@@ -2440,68 +2399,138 @@ body {
   height: 5px;
 }
 
+.header-controls {
+  grid-area: controls;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  min-width: 0;
+}
+
+.topbar > .btn {
+  grid-area: action;
+  white-space: nowrap;
+}
+
 .topbar .btn-sm {
-  padding: 7px 9px;
-  font-size: 11px;
+  padding: 7px 10px;
+  font-size: 10px;
+}
+
+.nav-item {
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
 }
 
 .bottom-nav {
-  padding-top: 4px;
+  width: 100%;
+  padding: 0;
+}
+
+.range-tabs {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  gap: 3px;
+  padding: 3px;
 }
 
 .nav-item {
   gap: 4px;
-  padding: 6px;
-  font-size: 11px;
+  padding: 4px 5px;
+  font-size: 10px;
 }
 
 .nav-icon {
-  font-size: 14px;
-}
-
-.range-tabs {
-  gap: 4px;
-  margin-top: 4px;
-  padding: 3px;
+  font-size: 13px;
 }
 
 .range-tab {
-  padding: 6px 4px;
-  font-size: 11px;
+  padding: 4px 4px;
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 @media (min-width: 560px) {
+  .site-header-inner {
+    padding-right: 28px;
+    padding-left: 28px;
+  }
+
   .brand-logo {
-    width: 96px;
+    width: 84px;
   }
 }
 
 @media (min-width: 820px) {
-  .brand-logo {
-    width: 112px;
+  .site-header-inner {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'brand controls action';
+    gap: 16px;
+  }
+
+  .header-controls {
+    flex-direction: row;
+    align-items: center;
+    display: flex;
+    gap: 10px;
+  }
+
+  .bottom-nav {
+    flex: 1 1 220px;
+    max-width: 440px;
+    padding: 0;
+  }
+
+  .nav-item {
+    gap: 6px;
+    padding: 7px 8px;
+    font-size: 11px;
+  }
+
+  .range-tabs {
+    flex: 1 1 220px;
+    max-width: 380px;
+    margin: 0;
+  }
+
+  .range-tab {
+    padding: 7px 8px;
+    font-size: 11px;
+  }
+
+  .topbar .btn-sm {
+    padding: 7px 10px;
+    font-size: 10px;
   }
 }
 
 @media (max-width: 360px) {
-  .topbar {
-    gap: 6px;
+  .site-header-inner {
+    padding-right: 14px;
+    padding-left: 14px;
   }
 
   .brand-wrap {
-    gap: 4px;
+    gap: 6px;
   }
 
   .brand-logo {
-    width: 64px;
+    width: 60px;
   }
 
   .brand-badge {
-    padding: 3px 5px;
+    padding: 3px 6px;
     font-size: 8px;
   }
 
   .topbar .btn-sm {
-    padding: 6px 7px;
+    padding: 6px 8px;
     font-size: 10px;
   }
 }
