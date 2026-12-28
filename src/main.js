@@ -91,6 +91,8 @@ const state = {
   randomMoodFilter: 'all',
   pickedTrackId: null,
   pickedEmptyMessage: null,
+  randomizerAnimationPending: false,
+  listAnimationPending: false,
   moodTabFilter: 'galau',
   storyTheme: 'midnight',
   // Mesin Waktu + Adu Selera shared cache
@@ -127,6 +129,11 @@ const state = {
   ],
 };
 
+let tabTransitionLocked = false;
+let tabEnterDirection = '';
+let pageWaveTimer = null;
+const actionLocks = new Set();
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -160,6 +167,7 @@ async function loadData() {
     state.tracks = data.tracks;
     state.artists = data.artists;
     state.loading = false;
+    state.listAnimationPending = state.activeTab === 'chart';
     ensurePickedTrackStillValid();
     render();
     return;
@@ -170,6 +178,7 @@ async function loadData() {
     state.tracks = data.tracks;
     state.artists = data.artists;
     state.loading = false;
+    state.listAnimationPending = state.activeTab === 'chart';
     ensurePickedTrackStillValid();
     render();
   } catch (err) {
@@ -340,6 +349,7 @@ function pickRandomTrack(avoidSame = false) {
   }
   const chosen = candidates[Math.floor(Math.random() * candidates.length)];
   state.pickedTrackId = chosen.id;
+  state.randomizerAnimationPending = true;
   render();
 }
 
@@ -475,7 +485,7 @@ function renderRandomizerCard() {
     bodyHtml = `<div class="spotlight-empty">${escapeHtml(state.pickedEmptyMessage)}</div>`;
   } else if (picked) {
     bodyHtml = `
-      <div class="picked-track">
+      <div class="picked-track ${state.randomizerAnimationPending ? 'random-track-enter' : ''}">
         <img class="picked-cover" src="${escapeHtml(picked.cover)}" alt="Cover ${escapeHtml(picked.name)}" />
         <div class="picked-info">
           <p class="picked-title">${escapeHtml(picked.name)}</p>
@@ -602,9 +612,10 @@ function renderTrackCard(track, index) {
   const currentMood = getTrackMood(state.moodMap, track.id);
   const rank = String(index + 1).padStart(2, '0');
   const searchText = `${track.name} ${track.artists}`.toLocaleLowerCase();
+  const staggerClass = state.listAnimationPending ? 'list-stagger' : '';
 
   return `
-    <article class="track-card" data-search="${escapeHtml(searchText)}">
+    <article class="track-card ${staggerClass}" style="--delay: ${Math.min(index * 45, 360)}ms;" data-search="${escapeHtml(searchText)}">
       <div class="track-top">
         <span class="track-rank ${index < 3 ? 'top3' : ''}">${rank}</span>
         <img class="track-cover" src="${escapeHtml(track.cover)}" alt="Cover ${escapeHtml(track.name)}" loading="lazy" />
@@ -677,14 +688,14 @@ function renderRecentlyPlayed() {
         <span class="section-meta">Biar gampang lanjut dengerin</span>
       </div>
       <div class="compact-list">
-        ${recent.map((track) => {
+        ${recent.map((track, index) => {
           const playedAt = track.playedAt ? new Date(track.playedAt) : null;
           const playedLabel =
             playedAt && !Number.isNaN(playedAt.getTime())
               ? playedAt.toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
               : 'Baru diputar';
           return `
-            <a class="compact-item recent-track" href="${escapeHtml(track.spotifyUrl)}" target="_blank" rel="noopener noreferrer">
+            <a class="compact-item recent-track ${state.listAnimationPending ? 'list-stagger' : ''}" style="--delay: ${Math.min(index * 60, 240)}ms;" href="${escapeHtml(track.spotifyUrl)}" target="_blank" rel="noopener noreferrer">
               <img class="compact-cover" src="${escapeHtml(track.cover)}" alt="" loading="lazy" />
               <div class="compact-info">
                 <p class="compact-title">${escapeHtml(track.name)}</p>
@@ -741,7 +752,8 @@ function renderChartTab() {
             .map(
               (a, i) => `
             <a
-              class="artist-card"
+              class="artist-card ${state.listAnimationPending ? 'list-stagger' : ''}"
+              style="--delay: ${Math.min(i * 65, 260)}ms;"
               href="${escapeHtml(a.spotifyUrl)}"
               target="_blank"
               rel="noopener noreferrer"
@@ -1450,12 +1462,12 @@ function renderAITab() {
                     <p class="compact-sub">${escapeHtml(p.artists)}${p.year ? ` • ${p.year}` : ''}</p>
                   </div>
                   <a
-                    class="track-link"
+                      class="btn btn-ghost btn-sm ai-open-track"
                     href="${escapeHtml(p.spotifyUrl)}"
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="Buka ${escapeHtml(p.name)} di Spotify"
-                  >↗</a>
+                    >Buka di Spotify</a>
                 </div>
                 <p class="ai-pick-reason">${escapeHtml(p.reason)}</p>
                 <span class="mini-chip">${p.source === 'discover' ? 'Rekomendasi baru' : 'Dari Spotify lo'}</span>
@@ -1541,13 +1553,15 @@ function renderAITab() {
       ${state.aiError ? `<p class="ai-error" role="alert">${escapeHtml(state.aiError)}</p>` : ''}
       ${state.aiNotice ? `<p class="ai-notice" role="status">${escapeHtml(state.aiNotice)}</p>` : ''}
 
-      <div class="source-pills" style="margin-bottom:14px;">
-        ${promptChips}
-      </div>
-
-      <div class="ai-chat-feed" id="ai-chat-feed">
+      <div class="ai-chat-feed" id="ai-chat-feed" aria-live="polite">
         ${messagesHtml}
         ${thinkingHtml}
+      </div>
+
+      <p class="disclaimer">Riwayat belajar tetap di perangkat ini dan bisa dihapus kapan saja.</p>
+
+      <div class="source-pills ai-prompt-rail" role="group" aria-label="Contoh prompt">
+        ${promptChips}
       </div>
 
       <form class="ai-input-row" data-form="ai-form">
@@ -1563,7 +1577,6 @@ function renderAITab() {
           ${state.aiThinking ? '...' : 'Kirim'}
         </button>
       </form>
-      <p class="disclaimer">Riwayat belajar tetap di perangkat ini dan bisa dihapus kapan saja.</p>
     </section>
   `;
 }
@@ -1715,7 +1728,8 @@ async function submitAIPrompt(rawPrompt, isReroll = false) {
 
 function renderBottomNav() {
   return `
-    <nav class="bottom-nav" aria-label="Navigasi utama">
+    <nav class="bottom-nav" data-active-tab="${state.activeTab}" aria-label="Navigasi utama">
+      <span class="nav-indicator" aria-hidden="true"></span>
       <button class="nav-item ${state.activeTab === 'chart' ? 'active' : ''}" data-action="tab" data-tab="chart">
         <span class="nav-icon">🎧</span>
         <span>Beranda</span>
@@ -1732,13 +1746,131 @@ function renderBottomNav() {
   `;
 }
 
+function renderMotionBackdrop() {
+  return `
+    <div class="motion-backdrop${document.hidden ? ' motion-paused' : ''}">
+      <div class="motion-sky" aria-hidden="true"></div>
+      <div class="motion-cloud cloud-one" aria-hidden="true"></div>
+      <div class="motion-cloud cloud-two" aria-hidden="true"></div>
+      <div class="motion-cloud cloud-three" aria-hidden="true"></div>
+      <div class="motion-rain" aria-hidden="true"></div>
+      <div class="motion-notes" aria-hidden="true">
+        <span class="motion-note note-one">♪</span>
+        <span class="motion-note note-two">♫</span>
+        <span class="motion-note note-three">♪</span>
+        <span class="motion-note note-four">♫</span>
+      </div>
+      <div class="motion-equalizer" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <button class="sprite-runner" type="button" aria-label="Ketuk karakter berjalan">
+        <span class="sprite-facing" aria-hidden="true">
+          <span class="walk-sprite"></span>
+        </span>
+      </button>
+    </div>
+  `;
+}
+
+function playMascotReaction(mascot) {
+  if (mascot.classList.contains('mascot-startled') || mascot.classList.contains('mascot-escape')) {
+    return;
+  }
+
+  mascot.classList.add('mascot-startled');
+  window.setTimeout(() => {
+    if (!mascot.isConnected) return;
+    mascot.classList.remove('mascot-startled');
+    mascot.classList.add('mascot-escape');
+  }, 260);
+  window.setTimeout(() => {
+    if (!mascot.isConnected) return;
+    mascot.classList.remove('mascot-escape');
+  }, 1120);
+}
+
+function startPageWave() {
+  if (prefersReducedMotion() || state.activeTab === 'story') return;
+
+  document.body.classList.remove('page-wave-active');
+  window.requestAnimationFrame(() => document.body.classList.add('page-wave-active'));
+  window.clearTimeout(pageWaveTimer);
+  pageWaveTimer = window.setTimeout(() => {
+    document.body.classList.remove('page-wave-active');
+  }, 820);
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function waitForAnimationFrame() {
+  return new Promise((resolve) => {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(resolve));
+  });
+}
+
+async function navigateToTab(nextTab) {
+  if (tabTransitionLocked) return false;
+  if (nextTab === state.activeTab) {
+    render();
+    startPageWave();
+    return true;
+  }
+
+  const tabOrder = ['chart', 'ai', 'mood'];
+  const currentIndex = tabOrder.indexOf(state.activeTab);
+  const nextIndex = tabOrder.indexOf(nextTab);
+  const direction = nextIndex >= currentIndex ? 'forward' : 'backward';
+
+  if (prefersReducedMotion()) {
+    state.activeTab = nextTab;
+    state.listAnimationPending = nextTab === 'chart';
+    render();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    return true;
+  }
+
+  tabTransitionLocked = true;
+  const currentMain = appEl.querySelector('main');
+  currentMain?.classList.add('tab-leaving', direction);
+  await new Promise((resolve) => window.setTimeout(resolve, 120));
+
+  state.activeTab = nextTab;
+  state.listAnimationPending = nextTab === 'chart';
+  tabEnterDirection = direction === 'forward' ? 'right' : 'left';
+  render();
+  startPageWave();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+
+  window.setTimeout(() => {
+    tabTransitionLocked = false;
+  }, 230);
+  await waitForAnimationFrame();
+  return true;
+}
+
 function render() {
   let content = '';
   if (state.activeTab === 'chart') content = renderChartTab();
   else if (state.activeTab === 'ai') content = renderAITab();
   else content = renderMoodTab();
 
-  appEl.innerHTML = `
+  const showMotionBackdrop = state.activeTab !== 'story' && !content.includes('class="story-card');
+  const existingBackdrop = appEl.querySelector('.motion-backdrop');
+  if (showMotionBackdrop && !existingBackdrop) {
+    appEl.insertAdjacentHTML('afterbegin', renderMotionBackdrop());
+  } else if (!showMotionBackdrop) {
+    existingBackdrop?.remove();
+  }
+
+  const enterClass = tabEnterDirection ? ` is-entering from-${tabEnterDirection}` : '';
+  let appContent = appEl.querySelector('.app-content');
+  if (!appContent) {
+    appEl.insertAdjacentHTML('beforeend', '<div class="app-content"></div>');
+    appContent = appEl.querySelector('.app-content');
+  }
+  appContent.innerHTML = `
     <div class="site-header">
       <div class="site-header-inner">
         ${renderTopbar()}
@@ -1746,12 +1878,21 @@ function render() {
     </div>
     <div class="app-shell">
       ${renderNoticeBanner()}
-      <main>${content}</main>
+      <main class="tab-panel${enterClass}${showMotionBackdrop ? ' motion-content' : ''}">${content}</main>
       <footer class="app-footer">
         Data dari Spotify Web API • Memori AI disimpan di browser lo.
       </footer>
     </div>
   `;
+  const enteringMain = tabEnterDirection ? appEl.querySelector('.tab-panel.is-entering') : null;
+  if (enteringMain) {
+    window.requestAnimationFrame(() => {
+      if (enteringMain.isConnected) enteringMain.classList.remove('is-entering');
+    });
+  }
+  tabEnterDirection = '';
+  state.randomizerAnimationPending = false;
+  state.listAnimationPending = false;
 }
 
 async function handleAction(target) {
@@ -1925,9 +2066,8 @@ async function handleAction(target) {
 
   if (action === 'tab') {
     const nextTab = target.dataset.tab || 'chart';
-    state.activeTab = nextTab;
-    render();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const changed = await navigateToTab(nextTab);
+    if (!changed) return;
     if (nextTab === 'chart') {
       await ensureRecentLoaded();
     } else if (nextTab === 'ai') {
@@ -1973,9 +2113,9 @@ async function handleAction(target) {
   if (action === 'shuffle-mood') {
     const moodId = target.dataset.mood || 'all';
     state.randomMoodFilter = moodId;
-    state.activeTab = 'chart';
+    const changed = await navigateToTab('chart');
+    if (!changed) return;
     pickRandomTrack(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
 
@@ -2051,9 +2191,30 @@ async function handleAction(target) {
 
 appEl.addEventListener('click', (event) => {
   const target = event.target.closest('[data-action]');
-  if (target) {
-    handleAction(target);
+  const mascot = event.target.closest('.sprite-runner');
+  if (mascot) {
+    playMascotReaction(mascot);
+    return;
   }
+  if (!target || target.matches(':disabled') || tabTransitionLocked) return;
+  const actionKey = JSON.stringify([
+    target.dataset.action,
+    ...Object.entries(target.dataset)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, value]) => value),
+  ]);
+  if (actionLocks.has(actionKey)) return;
+
+  actionLocks.add(actionKey);
+  handleAction(target)
+    .catch((error) => console.error('Action failed:', error))
+    .finally(() => {
+      window.setTimeout(() => actionLocks.delete(actionKey), 280);
+    });
+});
+
+document.addEventListener('visibilitychange', () => {
+  appEl.querySelector('.motion-backdrop')?.classList.toggle('motion-paused', document.hidden);
 });
 
 appEl.addEventListener('input', (event) => {
